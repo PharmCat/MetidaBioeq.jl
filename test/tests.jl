@@ -368,6 +368,24 @@ continues despite this warning. Subsequent results produced are based on the las
 Validity of the model fit is uncertain."""
 spssinfmsg[missing] = "" 
 
+@testset "  FDA NTID scaled limits" begin
+    for (i, lcil, ucil) in ((2, 88.93, 112.45), (10, 90.49, 110.51))
+        be = MetidaBioeq.bioequivalence(rdsdict2[i],
+        vars = :PK,
+        subject = :subject,
+        formulation = :treatment,
+        period = :period,
+        sequence = :sequence,
+        autoseq = false,
+        seqcheck = false,
+        dropcheck = false,
+        logt = false,
+        info = false)
+        beres = MetidaBioeq.estimate(be; estimator = "mm", method = "B", rsabe = :fda, ntid = true, supresswarn = true)
+        @test beres.df[:scaled_ci].LCIL[1] == lcil
+        @test beres.df[:scaled_ci].UCIL[1] == ucil
+    end
+end
 
 @testset "  Validation replicate (model C)" begin
     cidf = refvals[91:120, :]
