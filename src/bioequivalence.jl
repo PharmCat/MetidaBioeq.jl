@@ -675,8 +675,8 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
                 ucil = cv_w > 30 ? min(143.19, round(exp(0.760 * s_wr) * 100, digits = 2))  : 125.00
             elseif rsabe == :fda 
                 if ntid
-                    lcil = s_wr > 0.1 ? round(exp(-0.893 * s_wr) * 100, digits = 2) : 90.0
-                    ucil = s_wr > 0.1 ? round(exp(0.893 * s_wr) * 100, digits = 2) : 111.11
+                    lcil = round(exp(log(0.9) / 0.1 * s_wr) * 100, digits = 2)
+                    ucil = round(exp(-log(0.9) / 0.1 * s_wr) * 100, digits = 2)
                 else
                     lcil = cv_w >= 30 ? round(exp(-0.893 * s_wr) * 100, digits = 2) : 80.0
                     ucil = cv_w >= 30 ? round(exp(0.893 * s_wr) * 100, digits = 2) : 125.00

@@ -9,7 +9,7 @@ module MetidaBioeq
 
     import MetidaBase: cvfromsd, cvfromvar, sdfromcv
 
-    export result, bioquivalence, estimate, makeseq, cvfromsd, sdfromcv
+    export result, bioequivalence, estimate, makeseq, cvfromsd, sdfromcv
 
     include("types.jl")
     include("bioequivalence.jl")
