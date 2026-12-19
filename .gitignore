@@ -1,0 +1,16 @@
+src/temp.jl
+test/precompile/
+test/devtest.jl
+test/dstest.jl
+test/snoopy.jl
+test/profile.jl
+test/hdp.csv
+examples/
+docs/build/
+docs/img/
+etc/
+validation/
+Manifest*.toml
+local_env.jl
+
+docs/src/traceability.md
