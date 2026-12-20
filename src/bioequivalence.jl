@@ -445,7 +445,8 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
         else
             # Check DS correctness, mixed modela used for incomplete data
             if  design in ("2X2", "2X2X2") 
-                if be.dropout 
+                dropout = isnothing(be.dropout) ? !nomissing(be.data, be.vars) : be.dropout
+                if dropout
                     estimator = "mm"
                 else
                     estimator = "glm"
