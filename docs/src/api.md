@@ -26,6 +26,11 @@ MetidaBioeq.variance
 MetidaBioeq.makeseq
 ```
 
+### MetidaBioeq.fda_criterion
+```@docs
+MetidaBioeq.fda_criterion
+```
+
 ### MetidaBase
 
 See https://github.com/PharmCat/MetidaBase.jl

@@ -14,6 +14,7 @@ struct Bioequivalence{D}
     formulations::Vector
     sequences::Vector
     logt::Bool
+    nested_subject
 end
 
 struct BEResults{D} 
@@ -30,17 +31,13 @@ function Base.show(io::IO, obj::Bioequivalence)
     println(io, "Dropouts: $(obj.dropout)")
     println(io, "Subject: $(obj.subject) ($(length(obj.subjects)))")
     print(io, "Formulation: $(obj.formulation) ($(obj.formulations))")
-    if isnothing(obj.formulations)
-        println(io, ", Ref: $(obj.reference)")
-    else
-        print(io, " ($(obj.formulations[1])")
-        if length(obj.formulations) > 1
-            for i = 2:length(obj.formulations)
-                print(io, ", $(obj.formulations[i])")
-            end
+    print(io, " ($(obj.formulations[1])")
+    if length(obj.formulations) > 1
+        for i = 2:length(obj.formulations)
+            print(io, ", $(obj.formulations[i])")
         end
-        print(io, ") Ref: $(obj.reference)")
     end
+    print(io, ") Ref: $(obj.reference)")
     if !isnothing(obj.period) print(io, "\nPeriod: $(obj.period) ($(obj.periods))") end
     if !isnothing(obj.sequence) 
         print(io, "\nSequence: $(obj.sequence) ($(obj.sequences))") 

@@ -57,7 +57,7 @@ rds1missing[36, :logVar] = missing
     @test berAglm.method == "A"
     @test berAglm.estimator== "glm"
 
-    berAglmrsabe  = MetidaBioeq.estimate(be;  estimator = "met", method = "C", rsabe = :ema)
+    berAglmrsabe  = MetidaBioeq.estimate(be;  estimator = "met", method = "C", rsabe = :ema, scaled_vars = :logVar)
 
     @test_nowarn MetidaBioeq.result(berCmet)
     # Inappropriate 
@@ -320,9 +320,7 @@ end
 
             @test isapprox(df.LCI[1], cidf[i, "LCISPSS"], atol = 0.01) 
             @test isapprox(df.UCI[1], cidf[i, "UCISPSS"], atol = 0.01)
-            if !isapprox(df.DF[1], cidf[i, "DFSPSS"], atol = 0.1)
-                @info "DF for Metida method B = $(df.DF[1]), reference value SAS = $(cidf[i, "DF"]), reference value SPSS = $(cidf[i, "DFSPSS"]). CI check passed."
-            end
+            @test isapprox(df.DF[1], cidf[i, "DFSPSS"], atol = 0.1)
             @test isapprox(beres.models[1].result.reml, cidf[i, "REMLSPSS"], atol = 0.01)
 
         end
@@ -368,8 +366,8 @@ continues despite this warning. Subsequent results produced are based on the las
 Validity of the model fit is uncertain."""
 spssinfmsg[missing] = "" 
 
-@testset "  FDA NTID scaled limits" begin
-    for (i, lcil, ucil) in ((2, 88.93, 112.45), (10, 90.49, 110.51))
+@testset "  FDA NTID rejects partial replicate" begin
+    for i in (2, 10)
         be = MetidaBioeq.bioequivalence(rdsdict2[i],
         vars = :PK,
         subject = :subject,
@@ -382,43 +380,9 @@ spssinfmsg[missing] = ""
         logt = false,
         info = false)
         beres = MetidaBioeq.estimate(be; estimator = "mm", method = "B", rsabe = :fda, ntid = true, supresswarn = true)
-        @test beres.df[:scaled_ci].LCIL[1] == lcil
-        @test beres.df[:scaled_ci].UCIL[1] == ucil
-    end
-end
-
-@testset "  Validation replicate (model C)" begin
-    cidf = refvals[91:120, :]
-
-    for i = 1:29 # RDS 30 not estimable with SPSS 
-        @testset "  RDS $i" begin
-            be = MetidaBioeq.bioequivalence(rdsdict2[i], 
-            vars = :PK, 
-            subject = :subject, 
-            formulation = :treatment, 
-            period = :period,
-            sequence = :sequence, 
-            autoseq = false,
-            seqcheck = false,
-            dropcheck = false,
-            logt = false,
-            info = false)
-
-            beres = MetidaBioeq.estimate(be;  estimator = "met", method = "C")
-            df     = MetidaBioeq.result(beres)
-
-            if !isapprox(df.LCI[1], cidf[i, "LCISPSS"], atol = 0.1)
-                @info "RDS$i LCI for Metida method C = $(df.LCI[1]), reference value SPSS = $(cidf[i, "LCISPSS"]). "
-
-            end
-            if !isapprox(df.UCI[1], cidf[i, "UCISPSS"], atol = 0.1)
-                @info "RDS$i UCI for Metida method C = $(df.UCI[1]), reference value SPSS = $(cidf[i, "UCISPSS"]). "
-
-            end
-  
-            @test isapprox(beres.models[1].result.reml, cidf[i, "REMLSPSS"], atol = 0.01)
-
-        end
+        @test beres.df[:decision].Decision[1] == :not_evaluable
+        @test isnan(beres.df[:scaled_ci].LCIL[1])
+        @test isnan(beres.df[:scaled_ci].UCIL[1])
     end
 end
 

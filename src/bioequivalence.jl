@@ -1,6 +1,6 @@
 #
 
-getcol = Tables.getcolumn
+const getcol = Tables.getcolumn
 
 function nomissing(data, col)
     c = getcol(data, col)
@@ -20,277 +20,6 @@ function functional_term(f, args...)
         term.(args),
         Expr(:call, Symbol(f), args...)
     )
-end
-
-"""
-    bioequivalence(data;
-        vars = nothing,
-        subject::Union{String, Symbol},
-        period::Union{String, Symbol, Nothing} = nothing,
-        formulation::Union{String, Symbol},
-        sequence::Union{String, Symbol, Nothing} = nothing,
-        stage::Union{String, Symbol, Nothing} = nothing,
-        reference::Union{String, Symbol, Nothing} = nothing,
-        design::Union{String, Symbol, Nothing} = nothing,
-        io::IO = stdout,
-        seqcheck::Bool = true,
-        designcheck::Bool = true,
-        dropcheck::Bool = true,
-        dropmissingsubj = false,
-        dropincompletesubj = false,
-        info::Bool = true,
-        warns::Bool = true,
-        autoseq::Bool = false,
-        logt::Bool = true)
-
-* `vars` - variabel's column(s);
-* `subject` - subject's column;
-* `period` - period's column;
-* `formulation` - formulation's column;
-* `sequence` -sequence's column;
-* `stage` - stage's column;
-* `reference` - reference value for `formulation` column;
-* `design` - design: "parallel", "2X2", "2X2X2", "2X2X4", ets. (formulations X sequences X periods);
-* `seqcheck` - check sequencs; 
-* `designcheck` - check design correctness;  
-* `dropcheck` - dropuot check;
-* `dropmissingsubj` - drop subjects with missing data;
-* `dropincompletesubj` - drop subjects with no full sequence data (work only if `seqcheck` = true);
-* `info` - show information;
-* `warns` - show warnings;
-* `autoseq` - try to make sequence collumn;
-* `logt` - if `true` (default) data is already log-transformed, else `log()` will be used.
-
-If `dropmissingsubj` or `dropincompletesubj` used - copy of the data will be filtered.
-"""
-function bioequivalence(data;
-    vars = nothing,
-    subject::Union{String, Symbol},
-    period::Union{String, Symbol, Nothing} = nothing,
-    formulation::Union{String, Symbol},
-    sequence::Union{String, Symbol, Nothing} = nothing,
-    stage::Union{String, Symbol, Nothing} = nothing,
-    reference::Union{String, Symbol, Nothing} = nothing,
-    design::Union{String, Symbol, Nothing} = nothing,
-    io::IO = stdout,
-    seqcheck::Bool = true,
-    designcheck::Bool = true,
-    dropcheck::Bool = true,
-    dropmissingsubj::Bool = false,
-    dropincompletesubj::Bool = false,
-    info::Bool = true,
-    warns::Bool = true,
-    autoseq::Bool = false,
-    logt::Bool = true)
-
-    if !isa(vars, Vector{<:Symbol}) 
-        if isa(vars, Symbol) vars = [vars] 
-        elseif isa(vars, String) vars = [Symbol(vars)] 
-        elseif isa(vars, Vector{<:String}) vars = Symbol.(vars) 
-        else
-            error("Not supported vars type")
-        end
-    end
-
-    if isa(design, Symbol) design = string(design) end
-    if isa(design, String) && design != "parallel" design = uppercase(design) end
-
-    if isa(subject, String) subject = Symbol(subject) end
-    if isa(formulation, String) formulation = Symbol(formulation) end
-    if isa(period, String) period = Symbol(period) end
-    if isa(sequence, String) sequence = Symbol(sequence) end
-
-    dfnames = Symbol.(Tables.columnnames(data))
-
-    fac = [subject, formulation]
-
-    fac ⊆ dfnames || error("Subject or formulation column not found in dataframe!")
-    # Check subject and formulation column is categorical
-    if isa(Tables.getcolumn(data, subject), AbstractVector{<:Real}) && !isa(Tables.getcolumn(data, subject), AbstractCategoricalArray)
-        warns && @warn "Seems subject column is not categorical."
-    end
-    if isa(Tables.getcolumn(data, formulation), AbstractVector{<:Real}) && !isa(Tables.getcolumn(data, formulation), AbstractCategoricalArray)
-        warns && @warn "Seems formulation column is not categorical."
-    end
-
-    # Subject column can't have missing data
-    nomissing(data, subject) || error("Subject column have missing data")
-    # Formulation column can't have missing data
-    nomissing(data, formulation) || error("Formulation column have missing data")
-
-    # Unique subjects and formulations
-    subjects     = unique(getcol(data, subject))
-    formulations = sort!(unique(getcol(data, formulation)))
-
-    subjnum = length(subjects)
-    obsnum  = size(data, 1)
-    # If reference not defined - first level used as base
-    if isnothing(reference)
-        info && @info "Reference formulation not specified. First used: \"$(first(formulations))\"."
-        reference = first(formulations)
-    else
-        reference ∈ formulations || error("Reference formulation \"$(reference)\" not found in dataframe.")
-    end
-
-    dropout   = nothing
-
-    # For parallel design period and sequence are nothing
-    if isnothing(period) && isnothing(sequence) && isnothing(design)
-        subjnum == length(Tables.getcolumn(data, subject)) || error("Trial design seems parallel, but subjects not unique!")
-        design = "parallel"
-        info && @info "Parallel desigh used."
-    end
-
-    # check if design is not parallel
-    if isnothing(design) || design != "parallel"
-        # Period should be defined
-        !isnothing(period) || error("Trial design seems NOT parallel, but period is nothing")
-        # Sequence should be defined
-        autoseq || !isnothing(sequence) || error("Trial design seems NOT parallel, but sequence is `nothing`, autoseq is `false`")
-        # 
-        period ∈ dfnames || error("Period not found in dataframe!")
-        # Check period column is categorical
-        if isa(Tables.getcolumn(data, period), AbstractVector{<:Real}) && !isa(Tables.getcolumn(data, period), AbstractCategoricalArray)
-            @warn "Seems period column is not categorical."
-        end
-        # If sequence defined it should be in table
-        if !isnothing(sequence)
-            sequence ∈ dfnames || error("Sequence not found in dataframe!")
-        else
-            # Check sequence column is categorical
-            if isa(Tables.getcolumn(data, sequence), AbstractVector{<:Real}) && !isa(Tables.getcolumn(data, sequence), AbstractCategoricalArray)
-                @warn "Seems sequence column is not categorical."
-            end
-        end
-
-        periods = sort!(unique(Tables.getcolumn(data, period)))
-        push!(fac, period)
-        # Period column can't have missing data
-        nomissing(data, period) || error("Period column have missing data")
-        # Check sequences
-        if autoseq || seqcheck
-            subjdict = Dict()
-            for p in periods
-                for i = 1:obsnum
-                    if getcol(data, period)[i] == p
-                        subj = getcol(data, subject)[i]
-                        if haskey(subjdict, subj)
-                            subjdict[subj] *= string(getcol(data, formulation)[i])
-                        else
-                            subjdict[subj] = string(getcol(data, formulation)[i])
-                        end
-                    end
-                end
-            end
-        end
-
-        if isnothing(sequence) && autoseq
-            sequences = unique(values(subjdict))
-        elseif isnothing(sequence)
-            error("Sequence is nothing, but autoseq is false")
-        else
-            info && autoseq && @info "autoseq is `true`, but sequence defined - sequence column used"
-            sequences = unique(getcol(data, sequence))
-            nomissing(data, sequence) || error("Sequence column have missing data")
-            push!(fac, sequence)
-        end
-
-
-        if dropcheck
-            if !isnothing(vars) && !nomissing(data, vars)
-                info && @info "Dropuot(s) found in dataframe!"
-                if dropmissingsubj
-                    droplists = map(x-> Set(data[findall(ismissing, data[!, x]), subject]), vars)
-                    if all(x-> isequal(x, first(droplists)), droplists)
-                        sbjdel   = x -> x ∉ first(droplists)
-                        data     = filter(subject => sbjdel, data[!, vcat(fac,vars)])
-                        subjects = filter(sbjdel, subjects)
-
-                        subjnum  = length(subjects)
-                        obsnum   = size(data, 1)
-                        info && @info "Dropuot(s) removed!"
-                        dropout = false
-                    else
-                        warns && @warn "Different subjects have missing values for different variables. Dropuot(s) NOT removed!"
-                        dropout = true
-                    end
-                    
-                else
-                    dropout = true
-                end
-            elseif !isnothing(vars)
-                info && @info "No dropuot(s) found in dataframe!"
-                dropout = false
-            end
-        end
-
-        if seqcheck && !isnothing(sequence)
-            delinds = Int[]
-            for i = 1:obsnum
-                if getcol(data, sequence)[i] != subjdict[getcol(data, subject)[i]]
-                    if dropincompletesubj
-                        push!(delinds, i)
-                        warns && @warn "Sequence error or data is incomplete! \n Subject: $(getcol(data, subject)[i]), Sequence: $(getcol(data, sequence)[i]), auto: $(subjdict[getcol(data, subject)[i]])."
-                    else
-                        error("Sequence error or data is incomplete! \n Subject: $(getcol(data, subject)[i]), Sequence: $(getcol(data, sequence)[i]), auto: $(subjdict[getcol(data, subject)[i]]), use `seqcheck = false` keyword to disable sequence check.")
-                    end
-                end
-            end
-            if dropincompletesubj 
-                if length(delinds) > 0
-                    data = deepcopy(data[!, vcat(fac,vars)])
-                    deleteat!(data, delinds)
-                    subjects     = unique(getcol(data, subject))
-                    subjnum = length(subjects)
-                    obsnum  = size(data, 1)
-                    warns && @warn "Removed $(length(delinds)) observaton(s)!"
-                end
-            end
-            if length(unique(length.(sequences))) > 1
-                error("Some sequence have different length!")
-            end
-            info && @info "Sequences looks correct..."
-        end
-
-        if isnothing(design)
-            info && @info "Trying to find out the design..."
-            design = "$(length(formulations))X$(length(sequences))X$(length(periods))"
-            info && @info  "Seems design type is: $design"
-        elseif designcheck
-            if design == "2X2" design = "2X2X2" end
-            spldes = split(design, "X")
-            if length(spldes) != 3 error("Unknown design type. Use fXsXp format or \"2Х2\".") end
-            if length(formulations) != parse(Int, spldes[1]) error("Design error: formulations count wrong!") end
-            if length(sequences) != parse(Int, spldes[2]) error("Design error: sequences count wrong!") end
-            if length(periods) != parse(Int, spldes[3]) error("Design error: periods count wrong! length(periods) = $(length(periods)), desigh = $design , use `designcheck = false` keyword to disable design check.") end
-            info && @info "Design type seems fine..."
-        end
-    else
-        periods   = []
-        sequences = []
-    end
-
-    if !isnothing(stage)
-        stage ⊆ dfnames || error("Stage column not found in dataframe!")
-        if !(design in ["parallel", "2X2", "2X2X2"]) @warn "Stage is defined but design not equal \"parallel\", \"2X2\" or \"2X2X2\"." end
-    end
-
-    Bioequivalence(
-        vars,
-        data,
-        design,
-        dropout,
-        subject,
-        period,
-        formulation,
-        sequence,
-        stage,
-        reference,
-        subjects,
-        periods,
-        formulations,
-        sequences,
-        logt)
 end
 
 """
@@ -352,9 +81,9 @@ function models_create(be, estimator, design = "auto")
 
     if estimator == "glm"
         if be.logt
-            return [FormulaTerm(term(i), term(be.formulation) + term(be.period) + term(be.sequence) + term(be.subject)) for i in be.vars]
+            return [FormulaTerm(term(i), term(be.formulation) + term(be.period) + term(be.sequence) + term(be.nested_subject)) for i in be.vars]
         else
-            return [FormulaTerm(functional_term(log, i), term(be.formulation) + term(be.period) + term(be.sequence) + term(be.subject)) for i in be.vars]
+            return [FormulaTerm(functional_term(log, i), term(be.formulation) + term(be.period) + term(be.sequence) + term(be.nested_subject)) for i in be.vars]
         end
     elseif estimator == "met"
         if be.logt
@@ -364,9 +93,9 @@ function models_create(be, estimator, design = "auto")
         end
     elseif estimator == "mm"
         if be.logt
-            return [FormulaTerm(term(i), term(be.formulation) + term(be.period) + term(be.sequence) + functional_term(|, 1, be.subject))  for i in be.vars]
+            return [FormulaTerm(term(i), term(be.formulation) + term(be.period) + term(be.sequence) + functional_term(|, 1, be.nested_subject))  for i in be.vars]
         else
-            return [FormulaTerm(functional_term(log, i), term(be.formulation) + term(be.period) + term(be.sequence) + functional_term(|, 1, be.subject))  for i in be.vars]
+            return [FormulaTerm(functional_term(log, i), term(be.formulation) + term(be.period) + term(be.sequence) + functional_term(|, 1, be.nested_subject))  for i in be.vars]
         end
     else
         error("Unknown estimator!")
@@ -374,60 +103,51 @@ function models_create(be, estimator, design = "auto")
 end
 
 """
-    estimate(be; estimator = "auto", method = "auto", supresswarn = false, alpha = 0.05)
+    estimate(be; estimator="auto", method="auto", supresswarn=false,
+        alpha=0.05, rsabe=:none, ntid=false, scaled_vars=nothing)
 
-`method` - Model settings.
+Fit the selected bioequivalence model for every response in `be.vars`.
 
-* if `method == "auto"` than method `A` used for "2X2" and "2X2X2"  designes, method `P` for "parallel" design and method `B` for any other.
+Methods are A (fixed GLM), B (random subject intercept), C (CSH random
+formulation by subject plus DIAG repeated formulation), and P (parallel GLM).
+Subject effects use subject-within-sequence keys. `alpha=0.05` gives a 90% CI;
+all other finite values must satisfy `0 < alpha < 0.5`.
 
-*Methods:*
+`rsabe=:ema` and `:eeu` apply ABEL with reference-only within-subject variance.
+They require an explicit `scaled_vars` response or vector of responses for which
+scaling is justified. Both CI containment and GMR within 80-125% are evaluated.
+`rsabe=:fda` applies the FDA 2026 HVD algorithm with Howe's approximation and
+ABE fallback. Adding `ntid=true` selects the fully replicated NTID criterion,
+which additionally requires conventional ABE and the F variability comparison.
 
-* `A` using GLM and model `@formula(var ~ formulation + period + sequence + subject)`
-* `B` using MixedModels and model `@formula(var ~ formulation + period + sequence + (1|subject))` or Metida and model `@lmmformula(v ~ formulation + period + sequence, random = 1|subject:SI)`
-* `C` using Metida and model `@lmmformula(v ~ formulation + period + sequence, random = formulation|subject:CSH, repeated = formulation|subject:DIAG)`
-* `P` using GLM and model `@formula(var ~ formulation)`
+The returned `BEResults.df` contains `:result`, `:var`, `:diagnostics`, and
+`:decision`. Decisions are `:pass`, `:fail`, or `:not_evaluable` with a reason.
+Scaled components are available under `:scaled_ci` when requested.
 
-`estimator` - Estimator settings.
-
-* if `estimator == "auto"` than GLM used for "parallel" design; for "2X2" design used GLM if no droputs and MixedModels if `dropout == true`; for other designes with method `C` Metida used and MixedModel for other cases.
-
-*Estimators:*
-
-* "glm" for GLM (https://juliastats.org/GLM.jl/stable/)
-* "mm" for MixedModels (https://juliastats.org/MixedModels.jl/stable/)
-* "met" for Metida (https://pharmcat.github.io/Metida.jl/stable/)
-
-*Other autosettings:*
-
-If design is "parallel" `estimator` set as "glm" and `method` as "P".
-
-
-If design is "2X2" and method is "P" or "C" than if `estimator` == "glm" method set as "A" and "B" for other estimators. 
-
-
-If design not "parallel" or "2X2": 
-
-if method not "A", "B" or "C" than set as "A" for "glm" ann as B for other estimators;
-
-if `estimator` == "glm" and `method` == "B" than `estimator` set as "mm", if `estimator` == "glm" or "mm" and `method` == "C" than `estimator` set as "met".
-
-* supresswarn - supress all warnings;
-
-* alpha - alpha level for TOST CI estimation  (alpha = 0.05 means that a 90% confidence interval will be calculated). 
-
-!!! danger
-    CI level = 1 - 2alpha
-
-Reference:
-
-EMA: [GUIDELINE ON THE INVESTIGATION OF BIOEQUIVALENCE](https://www.ema.europa.eu/en/documents/scientific-guideline/guideline-investigation-bioequivalence-rev1_en.pdf)
-
-EMA: [GUIDELINE ON THE INVESTIGATION OF BIOEQUIVALENCE, Annex I](https://www.ema.europa.eu/en/documents/other/31-annex-i-statistical-analysis-methods-compatible-ema-bioequivalence-guideline_en.pdf)
-
+References: FDA Statistical Approaches to Establishing Bioequivalence (May 2026),
+EMA Rev.1 and Annex I, and EAEU Decision No. 85.
 """
-function estimate(be; estimator = "auto", method = "auto", supresswarn = false, alpha = 0.05, rsabe = :none, ntid = false)
+function estimate(be; estimator = "auto", method = "auto", supresswarn = false, alpha = 0.05, rsabe = :none, ntid = false, scaled_vars = nothing)
 
+    alpha isa Real && isfinite(alpha) && 0 < alpha < 0.5 || throw(ArgumentError("alpha must be finite and satisfy 0 < alpha < 0.5"))
+    rsabe in (:none, :ema, :eeu, :fda) || throw(ArgumentError("Unknown rsabe criterion: $rsabe"))
+    !ntid || rsabe == :fda || throw(ArgumentError("ntid=true requires rsabe=:fda"))
+    rsabe == :none || !(be.design in ("parallel", "2X2", "2X2X2")) || throw(ArgumentError("Scaled criteria require a supported replicate design"))
     length(be.formulations) > 2 &&  error("More than 2 formulations not supported yet")
+    for var in be.vars
+        _response_mask(be, var)
+    end
+    if rsabe in (:ema, :eeu)
+        _check_abel_design(be)
+        scaled_vars = if scaled_vars isa Symbol || scaled_vars isa String
+            [Symbol(scaled_vars)]
+        elseif scaled_vars isa AbstractVector && !isempty(scaled_vars)
+            Symbol.(scaled_vars)
+        else
+            throw(ArgumentError("ABEL requires explicit scaled_vars (for example, the Cmax response)"))
+        end
+        all(x -> x in be.vars, scaled_vars) || throw(ArgumentError("scaled_vars must be present in be.vars"))
+    end
     design = be.design
     if method == "auto"
         if design in ("2X2", "2X2X2") 
@@ -512,7 +232,7 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
         models = models_create(be, estimator) 
     end
     
-    if rsabe != :none && design in ("parallel", "2X2", "2X2X2") && !supresswarn @warn("rsabe option used with unsupported design, nothing will be done!") end
+
 
     ####################################
     # ESTIMATION (fitting)
@@ -527,14 +247,15 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
 
             for i in results
                 DF = dof_residual(i)
-                CI = confint(i, 1-2alpha)[2,:]
-                PE = coef(i)[2]
+                formulation_index = _formulation_index(i, be)
+                CI = confint(i; level=1-2alpha)[formulation_index,:]
+                PE = coef(i)[formulation_index]
                 #std errors
                 sevec = stderror(i)   
-                push!(df, (string(coefnames(i)[2], " - ", be.reference),
+                push!(df, (string(coefnames(i)[formulation_index], " - ", be.reference),
                     coefnames(i.mf.f.lhs),
                     PE,
-                    sevec[2],
+                    sevec[formulation_index],
                     DF,
                     CI[1],
                     CI[2],
@@ -545,7 +266,7 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
                     ))
 
                 σ²  = GLM.dispersion(i.model, true)
-                push!(dfvar, (string(coefnames(i)[2], " - ", be.reference),
+                push!(dfvar, (string(coefnames(i)[formulation_index], " - ", be.reference),
                 coefnames(i.mf.f.lhs),
                 σ²,
                 cvfromvar(σ²) * 100
@@ -560,14 +281,14 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
         if method == "B"
            
             results = [fit!(LMM(m, be.data;
-            random = Metida.VarEffect(functional_term(|, 1, be.subject), Metida.SI), 
+            random = Metida.VarEffect(functional_term(|, 1, be.nested_subject), Metida.SI),
             contrasts = Dict(be.formulation => DummyCoding(base = be.reference)))) for m in models]
             
         elseif method == "C"
 
             results = [fit!(LMM(m, be.data; 
-            random = Metida.VarEffect(functional_term(|, be.formulation, be.subject), Metida.CSH),
-            repeated = Metida.VarEffect(functional_term(|, be.formulation, be.subject), Metida.DIAG),
+            random = Metida.VarEffect(functional_term(|, be.formulation, be.nested_subject), Metida.CSH),
+            repeated = Metida.VarEffect(functional_term(|, be.formulation, be.nested_subject), Metida.DIAG),
             contrasts = Dict(be.formulation => DummyCoding(base = be.reference)))) for m in models]
             
         else
@@ -576,13 +297,12 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
         # Take resulst from models
         
         for i in results
-            DF = dof_satter(i, 2)
-            dist = TDist(DF)
-            PE = coef(i)[2]
-            SE = stderror(i)[2]
-            lnLCI = PE - SE * quantile(dist, 1-alpha)
-            lnUCI = PE + SE * quantile(dist, 1-alpha)
-            push!(df, (string(coefnames(i)[2], " - ", be.reference),
+            formulation_index = _formulation_index(i, be)
+            DF = dof_satter(i, formulation_index)
+            PE = coef(i)[formulation_index]
+            SE = stderror(i)[formulation_index]
+            lnLCI, lnUCI = _t_confidence_interval(PE, SE, DF, alpha)
+            push!(df, (string(coefnames(i)[formulation_index], " - ", be.reference),
                 responsename(i),
                 PE,
                 SE,
@@ -596,7 +316,7 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
                 ))
             for t = length(i.covstr.rcnames)-length(be.formulations)+1:length(i.covstr.rcnames)
                 σ² = i.result.theta[t]^2
-                push!(dfvar, (string(coefnames(i)[2], " - ", be.reference),
+                push!(dfvar, (string(coefnames(i)[formulation_index], " - ", be.reference),
                     responsename(i),
                     i.covstr.rcnames[t],
                     σ²,
@@ -616,14 +336,13 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
         ) for m in models]
 
         for i in results
+            formulation_index = _formulation_index(i, be)
             DF = nobs(i) - rank(hcat(i.X, i.reterms[1]))
-            dist = TDist(DF)
-            PE = coef(i)[2]
-            SE = stderror(i)[2]
-            lnLCI = PE - SE * quantile(dist, 1-alpha)
-            lnUCI = PE + SE * quantile(dist, 1-alpha)
+            PE = coef(i)[formulation_index]
+            SE = stderror(i)[formulation_index]
+            lnLCI, lnUCI = _t_confidence_interval(PE, SE, DF, alpha)
 
-            push!(df, (string(coefnames(i)[2], " - ", be.reference),
+            push!(df, (string(coefnames(i)[formulation_index], " - ", be.reference),
                 responsename(i),
                 PE,
                 SE,
@@ -637,7 +356,7 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
                 ))
             
             σ² = dispersion(i, true)
-            push!(dfvar, (string(coefnames(i)[2], " - ", be.reference),
+            push!(dfvar, (string(coefnames(i)[formulation_index], " - ", be.reference),
                 responsename(i),
                 "CVw",
                 σ²,
@@ -648,59 +367,29 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
 
     end
 
-    if rsabe != :none && !(design in ("parallel", "2X2", "2X2X2")) 
-        if !(rsabe in (:ema, :fda, :eeu)) rsabe = :unknown end
-        cvdf = dfdict[:scaled_ci] = DataFrame(Metric = String[], Reference = String[], σ²= Float64[], CV = Float64[], Method = String[], LCIL = Float64[], UCIL = Float64[] )
-
-        if be.logt
-            cv_models = [FormulaTerm(term(i), term(be.period) + term(be.sequence) + term(be.subject))  for i in be.vars]
-        else
-            cv_models = [begin
-            rfo = FormulaTerm(0, term(be.period) + term(be.sequence) + term(be.subject)) 
-            lhs = functional_term(log, i)
-            FormulaTerm(lhs, rfo.rhs)
-            end for i in be.vars]
+    fda_decision = nothing
+    if rsabe in (:ema, :eeu)
+        cvdf = dfdict[:scaled_ci] = _reference_variability(be)
+        for row in eachrow(cvdf)
+            s_wr = sqrt(row.σ²)
+            cv_w = row.CV
+            row.Method = string(rsabe)
+            row.LCIL = cv_w > 30 ? max(69.84, round(exp(-0.760 * s_wr) * 100, digits=2)) : 80.0
+            row.UCIL = cv_w > 30 ? min(143.19, round(exp(0.760 * s_wr) * 100, digits=2)) : 125.0
         end
-        cv_data = filter(be.formulation => x -> x == be.reference, be.data)
-
-        cv_results = [fit(LinearModel, m, cv_data; dropcollinear = true) for m in cv_models]
-
-        for cvr in cv_results
-            σ²  = GLM.dispersion(cvr.model, true)
-            s_wr = sqrt(σ²)
-            cv_w = cvfromvar(σ²) * 100
-
-            if rsabe in (:ema, :eeu) 
-                lcil = cv_w > 30 ? max(69.84,  round(exp(-0.760 * s_wr) * 100, digits = 2)) : 80.0
-                ucil = cv_w > 30 ? min(143.19, round(exp(0.760 * s_wr) * 100, digits = 2))  : 125.00
-            elseif rsabe == :fda 
-                if ntid
-                    lcil = round(exp(log(0.9) / 0.1 * s_wr) * 100, digits = 2)
-                    ucil = round(exp(-log(0.9) / 0.1 * s_wr) * 100, digits = 2)
-                else
-                    lcil = cv_w >= 30 ? round(exp(-0.893 * s_wr) * 100, digits = 2) : 80.0
-                    ucil = cv_w >= 30 ? round(exp(0.893 * s_wr) * 100, digits = 2) : 125.00
-                end
-            else
-                rsabe = :unknown
-                lcil = NaN
-                ucil = NaN
-            end
-
-            push!(cvdf, (
-                coefnames(cvr.mf.f.lhs),
-                string(be.reference),
-                σ²,
-                cv_w,
-                string(rsabe),
-                lcil, 
-                ucil,
-                ))
-        end
-
+    elseif rsabe == :fda
+        fda_decision = _fda_decision(be, alpha, ntid)
+        dfdict[:scaled_ci] = _fda_scaled_ci(fda_decision, be)
     end
 
-    
+    diagnostics = dfdict[:diagnostics] = _diagnostics(be, results, estimator, df)
+    dfdict[:decision] = if rsabe in (:ema, :eeu)
+        _abel_decision(be, df, diagnostics, dfdict[:scaled_ci], scaled_vars, alpha; regulator=uppercase(string(rsabe)))
+    elseif rsabe == :fda
+        fda_decision
+    else
+        _abe_decision(df, diagnostics; alpha=alpha)
+    end
 
     BEResults(be, results, dfdict, estimator, method)
 end
