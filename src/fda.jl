@@ -55,6 +55,13 @@ function _howe_bound(est, se, dfI, s2wr, dfD, sigma0, delta)
     return x + y + sqrt((boundx - x)^2 + (boundy - y)^2)
 end
 
+#=
+Compute the FDA HVD or NTID (Narrow Therapeutic Index Drugs)
+criterion from subject-level replicate contrasts.
+Regulatory basis: FDA Statistical Approaches to Establishing Bioequivalence
+(May 2026), Appendix G for HVD and Appendix F for NTID.
+https://www.fda.gov/media/163638/download
+=#
 """
     fda_criterion(be::Bioequivalence, var::Symbol; ntid::Bool = false)
 
@@ -94,13 +101,6 @@ Incomplete or unsupported data produce `decision = :not_evaluable` with a
 `reason` instead of throwing, where this is an expected data state;
 structurally invalid calls throw `ArgumentError`.
 """
-#=
-Compute the FDA HVD or NTID (Narrow Therapeutic Index Drugs)
-criterion from subject-level replicate contrasts.
-Regulatory basis: FDA Statistical Approaches to Establishing Bioequivalence
-(May 2026), Appendix G for HVD and Appendix F for NTID.
-https://www.fda.gov/media/163638/download
-=#
 function fda_criterion(be::Bioequivalence, var::Symbol; ntid::Bool = false)
 
     var in be.vars || throw(ArgumentError("Variable :$var not found in be.vars $(be.vars)."))
