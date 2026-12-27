@@ -10,7 +10,7 @@ The United States Food and Drug Administration (FDA) has defined bioequivalence 
 
 ### Requirements:
 
-* Julia ≥1.8+
+* Julia 1.10 or a compatible later release
 * MixedModels ≥4.11
 * GLM ≥1.8.2
 * Metida ≥0.15
@@ -80,7 +80,7 @@ contrasts = Dict(formulation => DummyCoding(base = reference)),
 )
 ```
 
-Validated against SPSS model:
+Reference SPSS model used for numerical comparisons:
 
 ```
 MIXED var BY period formulation sequence subject
@@ -93,7 +93,7 @@ MIXED var BY period formulation sequence subject
   /EMMEANS=TABLES(formulation) COMPARE REFCAT(FIRST) ADJ(LSD).
 ```
 
-What complies with the FDA code ([FDA Guidance for Industry: Statistical Approaches to Establishing Bioequivalence](https://www.fda.gov/media/70958/download), APPENDIX F):
+What complies with the FDA code ([FDA Guidance for Industry: Statistical Approaches to Establishing Bioequivalence](https://www.fda.gov/media/163638/download), APPENDIX F):
 
 ```
 PROC MIXED;
@@ -113,10 +113,13 @@ negative definite) estimated covariance matrix**
 
 ### Reference:
 
+For EU non-replicate studies, ICH M13A has superseded applicable parts of EMA Rev.1 since 25 January 2025.
+The FDA 2001 statistical guidance was replaced by the final FDA guidance of May 2026.
 
+* ICH: [M13A Bioequivalence for Immediate-Release Solid Oral Dosage Forms](https://database.ich.org/sites/default/files/ICH_M13A_Step4_Final_Guideline_2024_0723.pdf)
 * EMA: [GUIDELINE ON THE INVESTIGATION OF BIOEQUIVALENCE](https://www.ema.europa.eu/en/documents/scientific-guideline/guideline-investigation-bioequivalence-rev1_en.pdf)
 * EMA: [GUIDELINE ON THE INVESTIGATION OF BIOEQUIVALENCE, Annex I](https://www.ema.europa.eu/en/documents/other/31-annex-i-statistical-analysis-methods-compatible-ema-bioequivalence-guideline_en.pdf)
-* FDA: [Guidance for Industry Statistical Approaches to Establishing Bioequivalence](https://www.fda.gov/media/70958/download)
+* FDA: [Statistical Approaches to Establishing Bioequivalence, May 2026](https://www.fda.gov/media/163638/download)
 * EEU: [Regulations conducting BE studies within the framework of the EEU](https://docs.eaeunion.org/docs/ru-ru/01411942/cncd_21112016_85)
 * Chow SC. Bioavailability and Bioequivalence in Drug Development. Wiley Interdiscip Rev Comput Stat. 2014;6(4):304-312. doi: 10.1002/wics.1310. PMID: 25215170; PMCID: PMC4157693.
 * Lu D, Lee SL, Lionberger RA, Choi S, Adams W, Caramenico HN, Chowdhury BA, Conner DP, Katial R, Limb S, Peters JR, Yu L, Seymour S, Li BV. International Guidelines for Bioequivalence of Locally Acting Orally Inhaled Drug Products: Similarities and Differences. AAPS J. 2015 May;17(3):546-57. doi: 10.1208/s12248-015-9733-9. Epub 2015 Mar 11. PMID: 25758352; PMCID: PMC4406956.

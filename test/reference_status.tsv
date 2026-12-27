@@ -1,0 +1,31 @@
+dataset	status	reason
+rds1	spss_warning_mismatch	Boundary/Hessian warning; DF is not an unconditional oracle
+rds2	spss_warning_match	SPSS warning; numerical CI/DF assertions retained
+rds3	spss_warning_mismatch	Boundary/Hessian warning; DF is not an unconditional oracle
+rds4	unresolved	No SPSS warning, but DF/CI mismatch; independent SAS comparison required
+rds5	spss_warning_mismatch	SPSS convergence warning and numerical mismatch
+rds6	spss_warning_mismatch	Boundary/Hessian warning; DF is not an unconditional oracle
+rds7	spss_warning_match	SPSS warning; numerical CI/DF assertions retained
+rds8	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds9	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds10	spss_warning_match	SPSS warning; numerical CI/DF assertions retained
+rds11	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds12	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds13	spss_warning_mismatch	Boundary/Hessian warning; DF is not an unconditional oracle
+rds14	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds15	spss_warning_mismatch	Boundary/Hessian warning; DF is not an unconditional oracle
+rds16	spss_warning_mismatch	Boundary/Hessian warning; DF is not an unconditional oracle
+rds17	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds18	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds19	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds20	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds21	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds22	spss_warning_match	SPSS warning; numerical CI/DF assertions retained
+rds23	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds24	unresolved	Interior CSH solution; independent SAS Satterthwaite comparison required
+rds25	spss_warning_mismatch	Boundary/Hessian warning; DF is not an unconditional oracle
+rds26	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds27	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds28	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds29	strict	No SPSS warning; numerical CI/DF/REML assertions
+rds30	not_estimable	SPSS CI/DF unavailable

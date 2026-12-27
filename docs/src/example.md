@@ -110,3 +110,16 @@ Estimation witn Metida.jl (method C).
 ```@example beexample
     result(beCmet)
 ```
+
+### Decision and diagnostics
+
+The `:decision` table contains the criterion, acceptance limits, and `:pass`/`:fail`/`:not_evaluable` status.
+The `:diagnostics` table reports data usage, rank, DF method, and model status.
+
+```@example beexample
+    beCmet.df[:decision]
+```
+
+```@example beexample
+    beCmet.df[:diagnostics]
+```
