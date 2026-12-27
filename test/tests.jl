@@ -103,6 +103,17 @@ rds1missing[36, :logVar] = missing
     @test beBmet.method == "B"
     @test beBmet.estimator== "met"
 
+    be2nd = MetidaBioeq.bioequivalence(bedf2x2,
+    vars = :logVar,
+    subject = :Subj,
+    formulation = :Trt,
+    period = :Per,
+    sequence = :Seq,
+    dropcheck = false)
+    beAuto = MetidaBioeq.estimate(be2nd)
+    @test beAuto.estimator == "glm"
+    @test MetidaBioeq.result(beAuto) == MetidaBioeq.result(MetidaBioeq.estimate(be2))
+
     # PARALLEL DESIGN 
     #
     bedf2x2.psbj = collect(1:size(bedf2x2, 1))
