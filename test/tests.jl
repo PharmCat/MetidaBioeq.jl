@@ -57,26 +57,16 @@ rds1missing[36, :logVar] = missing
     @test berAglm.method == "A"
     @test berAglm.estimator== "glm"
 
-    berAglmrsabe  = MetidaBioeq.estimate(be;  estimator = "met", method = "C", rsabe = :ema, scaled_vars = :logVar)
+    berAglmrsabe  = MetidaBioeq.estimate(be;  estimator = "met", method = "C", rsabe = :ema,
+        scaled_vars = :logVar, endpoint_types = Dict(:logVar => :cmax))
 
     @test_nowarn MetidaBioeq.result(berCmet)
-    # Inappropriate 
-    # Try "glm" && "B" "C"
-    beres = MetidaBioeq.estimate(be;  estimator = "glm", method = "B")
-    @test beres.method  == "B"
-    @test beres.estimator== "mm"
-    beres = MetidaBioeq.estimate(be;  estimator = "glm", method = "C")
-    @test beres.method  == "C"
-    @test beres.estimator== "met"
-    beres = MetidaBioeq.estimate(be;  estimator = "mm", method = "C")
-    @test beres.method  == "C"
-    @test beres.estimator== "met"
-    beres = MetidaBioeq.estimate(be;  estimator = "met", method = "P")
-    @test beres.method  == "B"
-    @test beres.estimator== "met"
-    beres = MetidaBioeq.estimate(be;  estimator = "mm", method = "P")
-    @test beres.method  == "B"
-    @test beres.estimator== "mm"
+    # Incompatible method/estimator combinations are rejected.
+    @test_throws ArgumentError MetidaBioeq.estimate(be; estimator="glm", method="B")
+    @test_throws ArgumentError MetidaBioeq.estimate(be; estimator="glm", method="C")
+    @test_throws ArgumentError MetidaBioeq.estimate(be; estimator="mm", method="C")
+    @test_throws ArgumentError MetidaBioeq.estimate(be; estimator="met", method="P")
+    @test_throws ArgumentError MetidaBioeq.estimate(be; estimator="mm", method="P")
 
     # Crossover design 2X2
     #
@@ -119,15 +109,9 @@ rds1missing[36, :logVar] = missing
     
     # Inappropriate
     # Try mm and met
-    berPglm  = MetidaBioeq.estimate(be3;  estimator = "glm", method = "B")
-    @test berPglm.method    == "P" 
-    @test berPglm.estimator == "glm"
-    berPglm  = MetidaBioeq.estimate(be3;  estimator = "mm")
-    @test berPglm.method    == "P" 
-    @test berPglm.estimator == "glm"
-    berPglm  = MetidaBioeq.estimate(be3;  estimator = "met")
-    @test berPglm.method    == "P" 
-    @test berPglm.estimator == "glm"
+    @test_throws ArgumentError MetidaBioeq.estimate(be3; estimator="glm", method="B")
+    @test_throws ArgumentError MetidaBioeq.estimate(be3; estimator="mm")
+    @test_throws ArgumentError MetidaBioeq.estimate(be3; estimator="met")
 
     # 2x2 not LOG-TRANSFORMED var (logt = false)
     #
@@ -154,14 +138,9 @@ rds1missing[36, :logVar] = missing
     @test beBmet.method == "B"
     @test beBmet.estimator == "met"
 
-    # Inappropriate
-    # Try C
-    beBmet   = MetidaBioeq.estimate(be2;  estimator = "met", method = "C")
-    @test beBmet.method == "B"
-    @test beBmet.estimator == "met"
-    beAglm   = MetidaBioeq.estimate(be2;  estimator = "glm", method = "P")
-    @test beAglm.method == "A"
-    @test beAglm.estimator == "glm"
+    # Inappropriate for 2x2
+    @test_throws ArgumentError MetidaBioeq.estimate(be2; estimator="met", method="C")
+    @test_throws ArgumentError MetidaBioeq.estimate(be2; estimator="glm", method="P")
 
     # More than 1 var; reverce reference
     be2 = MetidaBioeq.bioequivalence(bedf2x2, 

@@ -42,6 +42,14 @@ function _t_confidence_interval(pe, se, df, alpha)
     return (pe - se * critical, pe + se * critical)
 end
 
+function _contrast_rank(model, estimator, index)
+    matrix = estimator == "glm" ? model.mm.m : estimator == "mm" ? model.X : model.data.xv
+    rankx = rank(matrix)
+    kept = [i for i in axes(matrix, 2) if i != index]
+    estimable = rankx > (isempty(kept) ? 0 : rank(matrix[:, kept]))
+    return rankx, estimable
+end
+
 #=
 Build per-response diagnostics: data usage, rank, DF method, convergence, and boundary state.
 The resulting status controls whether a criterion is evaluable; numerical output alone
@@ -51,14 +59,15 @@ https://www.fda.gov/media/163638/download
 =#
 function _diagnostics(be, results, estimator, resultdf)
     output = DataFrame(Metric=String[], Observations=Int[], Used=Int[], Subjects=Int[],
-        Rank=Int[], Estimator=String[], DFMethod=String[], Convergence=String[],
-        Boundary=Bool[], Status=String[], Reason=String[])
+        Rank=Int[], ContrastEstimable=Bool[], EstimateSource=String[], Estimator=String[],
+        DFMethod=String[], Convergence=String[], Boundary=Bool[], Status=String[], Reason=String[])
     for (index, var) in enumerate(be.vars)
         mask = _response_mask(be, var)
         model = results[index]
         used = count(mask)
-        subjects = length(unique(getcol(be.data, be.subject)[mask]))
-        rankx = estimator == "glm" ? rank(model.mm.m) : estimator == "mm" ? rank(model.X) : model.rankx
+        subjects = length(unique(_subject_keys(be)[mask]))
+        formulation_index = _formulation_index(model, be)
+        rankx, contrast_estimable = _contrast_rank(model, estimator, formulation_index)
         dfmethod = estimator == "glm" ? "residual" : estimator == "mm" ? "rankXZ" : "Satterthwaite"
         convergence = "not_applicable"
         boundary = false
@@ -82,30 +91,35 @@ function _diagnostics(be, results, estimator, resultdf)
             end
         end
         row = resultdf[index, :]
-        valid = used > 0 && subjects > 0 && rankx > 0 && row.DF > 0 && row.SE >= 0 &&
+        valid = used > 0 && subjects > 0 && rankx > 0 && contrast_estimable && row.DF > 0 && row.SE >= 0 &&
             all(isfinite, (row.PE, row.SE, row.DF, row.lnLCI, row.lnUCI))
-        if !valid
+        if !contrast_estimable
+            reason = "T/R contrast is confounded with other fixed effects and is not estimable"
+        elseif !valid
             reason = "Non-finite or unavailable estimate/DF/CI"
         end
         status = valid && isempty(reason) ? "estimated" : "not_evaluable"
-        push!(output, (string(var), nrow(be.data), used, subjects, rankx, estimator,
-            dfmethod, convergence, boundary, status, reason))
+        push!(output, (string(var), nrow(be.data), used, subjects, rankx, contrast_estimable,
+            "fitted_model", estimator, dfmethod, convergence, boundary, status, reason))
     end
     return output
+end
+
+function _decision_dataframe()
+    return DataFrame(Metric=String[], Criterion=String[], GMR=Float64[], LCI=Float64[],
+        UCI=Float64[], LowerLimit=Float64[], UpperLimit=Float64[], Scaling=String[],
+        SWR=Float64[], CriticalBound=Float64[], VariabilityUpper=Float64[],
+        Decision=Symbol[], Reason=String[], EstimateSource=String[], DFMethod=String[])
 end
 
 #=
 Evaluate conventional average bioequivalence using the 90% CI at alpha=0.05.
 The CI is the interval form of two one-sided tests at 5%; acceptance is 80-125%.
 Regulatory basis: ICH M13A, Sections 2.2.3.1 and 2.2.4.
-Scientific basis: Schuirmann (1987), https://doi.org/10.1007/BF01068419 
-(https://pubmed.ncbi.nlm.nih.gov/3450848/).
+Scientific basis: Schuirmann (1987), https://doi.org/10.1007/BF01068419.
 =#
 function _abe_decision(resultdf, diagnostics; alpha=0.05)
-    output = DataFrame(Metric=String[], Criterion=String[], GMR=Float64[], LCI=Float64[],
-        UCI=Float64[], LowerLimit=Float64[], UpperLimit=Float64[], Scaling=String[],
-        SWR=Float64[], CriticalBound=Float64[], VariabilityUpper=Float64[],
-        Decision=Symbol[], Reason=String[])
+    output = _decision_dataframe()
     for index in 1:nrow(resultdf)
         row = resultdf[index, :]
         diagnostic = diagnostics[index, :]
@@ -124,7 +138,7 @@ function _abe_decision(resultdf, diagnostics; alpha=0.05)
             reason = "Non-finite confidence interval"
         end
         push!(output, (row.Metric, "ABE", row.GMR, row.LCI, row.UCI, 80.0, 125.0,
-            "none", NaN, NaN, NaN, decision, reason))
+            "none", NaN, NaN, NaN, decision, reason, "fitted_model", diagnostic.DFMethod))
     end
     return output
 end

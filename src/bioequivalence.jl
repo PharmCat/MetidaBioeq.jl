@@ -102,9 +102,51 @@ function models_create(be, estimator, design = "auto")
     end
 end
 
+function _resolve_model(be, method, estimator)
+    method in ("auto", "A", "B", "C", "P") || throw(ArgumentError("Unknown method: $method"))
+    estimator in ("auto", "glm", "mm", "met") || throw(ArgumentError("Unknown estimator: $estimator"))
+
+    if be.design == "parallel"
+        method in ("auto", "P") || throw(ArgumentError("Parallel design requires method=\"P\""))
+        estimator in ("auto", "glm") || throw(ArgumentError("Parallel design requires estimator=\"glm\""))
+        return "P", "glm"
+    end
+
+    if be.design in ("2X2", "2X2X2")
+        method == "P" && throw(ArgumentError("Method P is not applicable to a crossover design"))
+        method == "C" && throw(ArgumentError("Method C is not applicable to a 2x2 design"))
+        if method == "auto"
+            method = estimator in ("mm", "met") ? "B" : "A"
+        end
+        if method == "A"
+            estimator in ("auto", "glm") || throw(ArgumentError("Method A requires estimator=\"glm\""))
+            return "A", "glm"
+        end
+        estimator == "glm" && throw(ArgumentError("Method B requires estimator=\"mm\" or \"met\""))
+        estimator = estimator == "auto" ? "mm" : estimator
+        return "B", estimator
+    end
+
+    method == "P" && throw(ArgumentError("Method P is only applicable to a parallel design"))
+    if method == "auto"
+        method = estimator == "glm" ? "A" : "B"
+    end
+    if method == "A"
+        estimator in ("auto", "glm") || throw(ArgumentError("Method A requires estimator=\"glm\""))
+        return "A", "glm"
+    elseif method == "B"
+        estimator == "glm" && throw(ArgumentError("Method B requires estimator=\"mm\" or \"met\""))
+        estimator = estimator == "auto" ? "mm" : estimator
+        return "B", estimator
+    end
+    estimator in ("auto", "met") || throw(ArgumentError("Method C requires estimator=\"met\""))
+    return "C", "met"
+end
+
 """
     estimate(be; estimator="auto", method="auto", supresswarn=false,
-        alpha=0.05, rsabe=:none, ntid=false, scaled_vars=nothing)
+        alpha=0.05, rsabe=:none, ntid=false, scaled_vars=nothing,
+        endpoint_types=nothing)
 
 Fit the selected bioequivalence model for every response in `be.vars`.
 
@@ -114,20 +156,26 @@ Subject effects use subject-within-sequence keys. `alpha=0.05` gives a 90% CI;
 all other finite values must satisfy `0 < alpha < 0.5`.
 
 `rsabe=:ema` and `:eeu` apply ABEL with reference-only within-subject variance.
-They require an explicit `scaled_vars` response or vector of responses for which
-scaling is justified. Both CI containment and GMR within 80-125% are evaluated.
+They require explicit `scaled_vars` and `endpoint_types` classifying every response
+as Cmax or AUC. Only responses classified as Cmax may be scaled. Both CI containment
+and GMR within 80-125% are evaluated; other responses retain conventional limits.
 `rsabe=:fda` applies the FDA 2026 HVD algorithm with Howe's approximation and
 ABE fallback. Adding `ntid=true` selects the fully replicated NTID criterion,
 which additionally requires conventional ABE and the F variability comparison.
 
-The returned `BEResults.df` contains `:result`, `:var`, `:diagnostics`, and
-`:decision`. Decisions are `:pass`, `:fail`, or `:not_evaluable` with a reason.
-Scaled components are available under `:scaled_ci` when requested.
+Method/estimator combinations that do not implement the named model raise
+`ArgumentError`; in particular, method A always uses fixed-effects GLM.
+The returned `BEResults.df` contains `:result`, `:var`, `:model`, `:diagnostics`,
+and `:decision`. `:model` records requested/effective choices and formulas.
+Decisions are `:pass`, `:fail`, or `:not_evaluable` with a reason, estimate source,
+and DF method. Scaled components are available under `:scaled_ci` when requested.
+For FDA criteria, `EstimateSource="fda_subject_contrasts"` distinguishes their
+CI from the auxiliary fitted model in `:result`.
 
 References: FDA Statistical Approaches to Establishing Bioequivalence (May 2026),
 EMA Rev.1 and Annex I, and EAEU Decision No. 85.
 """
-function estimate(be; estimator = "auto", method = "auto", supresswarn = false, alpha = 0.05, rsabe = :none, ntid = false, scaled_vars = nothing)
+function estimate(be; estimator = "auto", method = "auto", supresswarn = false, alpha = 0.05, rsabe = :none, ntid = false, scaled_vars = nothing, endpoint_types = nothing)
 
     alpha isa Real && isfinite(alpha) && 0 < alpha < 0.5 || throw(ArgumentError("alpha must be finite and satisfy 0 < alpha < 0.5"))
     rsabe in (:none, :ema, :eeu, :fda) || throw(ArgumentError("Unknown rsabe criterion: $rsabe"))
@@ -147,90 +195,14 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
             throw(ArgumentError("ABEL requires explicit scaled_vars (for example, the Cmax response)"))
         end
         all(x -> x in be.vars, scaled_vars) || throw(ArgumentError("scaled_vars must be present in be.vars"))
+        endpoints = _endpoint_types(be, endpoint_types)
+        all(var -> endpoints[var] == :cmax, scaled_vars) ||
+            throw(ArgumentError("EMA/EAEU ABEL scaling is supported only for responses classified as Cmax"))
     end
-    design = be.design
-    if method == "auto"
-        if design in ("2X2", "2X2X2") 
-            method = "A" 
-        elseif design == "parallel" 
-            method = "P"
-        else
-            method = "B"  
-        end
-    end
-    # Define estimator: MixedModel / Metida / GLM
-    if estimator == "auto" 
-        if design == "parallel" 
-            estimator = "glm"
-        else
-            # Check DS correctness, mixed modela used for incomplete data
-            if  design in ("2X2", "2X2X2") 
-                if be.dropout 
-                    estimator = "mm"
-                else
-                    estimator = "glm"
-                end
-            else
-                if method == "C"
-                    estimator = "met"
-                else
-                    estimator = "mm"
-                end
-            end
-
-        end
-    end
-    ##############################
-    # MODEL SELECTION
-    ##############################
-    if design == "parallel"
-
-        if estimator != "glm" && !supresswarn @warn("Design is parallel, but estimator not GLM, GLM will be used!") end 
-        if method != "P" && !supresswarn @warn("Method not P (parallel), for parallel simple GLM model will be used!") end
-        estimator = "glm"
-        method = "P"
-
-        models = models_create(be, estimator, design) 
-
-    elseif design in ("2X2", "2X2X2") 
-
-        if method in ("P", "C") 
-            method == "C" && !supresswarn && @warn("Method C can't be used with 2X2 design!")
-            method == "P" && !supresswarn && @warn("Method for parallel design can't be used with 2X2 design!")
-            if estimator == "glm"
-                !supresswarn && @warn("Method A will be used!")
-                method = "A"
-            else
-                !supresswarn && @warn("Method B will be used!")
-                method = "B"
-            end
-        end
-  
-        models = models_create(be, estimator) 
-        
-    else
-        if !(method in ("A", "B", "C"))
-            if estimator == "glm" 
-                !supresswarn && @warn("Method P or unknown, method changed to \"A\"!")
-                method = "A"
-            else
-                !supresswarn && @warn("Method P or unknown, method changed to \"B\"!")
-                method = "B"
-            end
-        end 
-        if estimator == "glm" && method == "B"
-            !supresswarn && @warn("Method B used, estimator changed to MixedModels.jl!")
-            estimator = "mm"
-        elseif estimator == "glm" && method == "C"
-            !supresswarn && @warn("Method C used, estimator changed to Metida.jl!")
-            estimator = "met"
-        elseif estimator == "mm" && method == "C"
-            !supresswarn && @warn("Method C used, estimator changed to Metida.jl!")
-            estimator = "met"
-        end
-
-        models = models_create(be, estimator) 
-    end
+    requested_method = method
+    requested_estimator = estimator
+    method, estimator = _resolve_model(be, method, estimator)
+    models = models_create(be, estimator, be.design)
     
 
 
@@ -239,6 +211,15 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
     ####################################
     df     = DataFrame(Parameter = String[], Metric = String[], PE = Float64[], SE = Float64[], DF = Float64[], lnLCI = Float64[], lnUCI = Float64[], GMR = Float64[], LCI = Float64[], UCI = Float64[], level = Float64[])
     dfdict = Dict{Symbol, DataFrame}(:result => df)
+    dfdict[:model] = DataFrame(
+        Metric = string.(be.vars),
+        RequestedMethod = fill(string(requested_method), length(models)),
+        RequestedEstimator = fill(string(requested_estimator), length(models)),
+        EffectiveMethod = fill(method, length(models)),
+        EffectiveEstimator = fill(estimator, length(models)),
+        Formula = string.(models),
+        DFMethod = fill(estimator == "glm" ? "residual" : estimator == "mm" ? "rankXZ" : "Satterthwaite", length(models)),
+    )
     # If GLM used 
     if estimator == "glm"
 
@@ -369,13 +350,14 @@ function estimate(be; estimator = "auto", method = "auto", supresswarn = false, 
 
     fda_decision = nothing
     if rsabe in (:ema, :eeu)
-        cvdf = dfdict[:scaled_ci] = _reference_variability(be)
+        cvdf = dfdict[:scaled_ci] = _reference_variability(be, scaled_vars)
         for row in eachrow(cvdf)
             s_wr = sqrt(row.σ²)
             cv_w = row.CV
             row.Method = string(rsabe)
-            row.LCIL = cv_w > 30 ? max(69.84, round(exp(-0.760 * s_wr) * 100, digits=2)) : 80.0
-            row.UCIL = cv_w > 30 ? min(143.19, round(exp(0.760 * s_wr) * 100, digits=2)) : 125.0
+            scaling_allowed = _abel_scaling_allowed(cv_w)
+            row.LCIL = scaling_allowed ? max(69.84, round(exp(-0.760 * s_wr) * 100, digits=2)) : 80.0
+            row.UCIL = scaling_allowed ? min(143.19, round(exp(0.760 * s_wr) * 100, digits=2)) : 125.0
         end
     elseif rsabe == :fda
         fda_decision = _fda_decision(be, alpha, ntid)

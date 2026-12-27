@@ -56,8 +56,7 @@ function _howe_bound(est, se, dfI, s2wr, dfD, sigma0, delta)
 end
 
 #=
-Compute the FDA HVD or NTID (Narrow Therapeutic Index Drugs)
-criterion from subject-level replicate contrasts.
+Compute the FDA HVD or NTID criterion from subject-level replicate contrasts.
 Regulatory basis: FDA Statistical Approaches to Establishing Bioequivalence
 (May 2026), Appendix G for HVD and Appendix F for NTID.
 https://www.fda.gov/media/163638/download
@@ -88,14 +87,16 @@ lower_limit, upper_limit, scaling, decision, reason`.
 * `decision` — `:pass`, `:fail` or `:not_evaluable`;
 * `reason` — human readable explanation of the decision.
 
-HVD (Appendix G): full replicate (2x2x4) or partial replicate (2x2x3).
+HVD (Appendix G): full replicate TRTR/RTRT (2x2x4) or partial replicate
+TRR/RTR/RRT (2x2x3). Other sequence sets return `:not_evaluable`.
 If `swr < 0.294` ordinary ABE is applied, otherwise reference-scaled ABE
 with `σ₀ = 0.25`, `δ = 1.25`; the scaled decision additionally requires
 the GMR point estimate within 80–125 %.
 
-NTID (Appendix F): full replicate only. Three simultaneous conditions:
+NTID (Appendix F): full replicate TRTR/RTRT only. Three simultaneous conditions:
 scaled ABE (`σ₀ = 0.10`, `δ = 1/0.9`, Howe bound <= 0), ordinary 90 % CI
-within 80–125 %, and upper 90 % bound of `s_WT/s_WR <= 2.5`.
+within 80–125 %, and upper 90 % bound of `s_WT/s_WR <= 2.5`. A zero or non-finite
+reference within-subject variance makes the NTID decision `:not_evaluable`.
 
 Incomplete or unsupported data produce `decision = :not_evaluable` with a
 `reason` instead of throwing, where this is an expected data state;
@@ -117,16 +118,15 @@ function fda_criterion(be::Bioequivalence, var::Symbol; ntid::Bool = false)
         decision = :not_evaluable, reason = reason)
 
     # ---- assemble subject-level intra-subject contrasts ----
-    subjcol = Tables.getcolumn(be.data, be.subject)
     percol  = Tables.getcolumn(be.data, be.period)
     formcol = Tables.getcolumn(be.data, be.formulation)
     seqcol  = Tables.getcolumn(be.data, be.sequence)
     valcol  = Tables.getcolumn(be.data, var)
+    keys    = _subject_keys(be)
 
     tform = first(f for f in be.formulations if f != be.reference)
 
     grouped = Dict{Any, Vector{Tuple{Any, Any, Float64}}}()
-    subjseq = Dict{Any, Any}()
     nobs = length(valcol)
     for i = 1:nobs
         v = valcol[i]
@@ -138,24 +138,25 @@ function fda_criterion(be::Bioequivalence, var::Symbol; ntid::Bool = false)
             v = log(v)
         end
         isfinite(v) || return notev("Variable :$var contains non-finite value(s).")
-        s = subjcol[i]
-        if !haskey(grouped, s)
-            grouped[s] = Tuple{Any, Any, Float64}[]
-            subjseq[s] = seqcol[i]
+        key = keys[i]
+        if !haskey(grouped, key)
+            grouped[key] = Tuple{Any, Any, Float64}[]
         end
-        push!(grouped[s], (percol[i], formcol[i], v))
+        push!(grouped[key], (percol[i], formcol[i], v))
     end
 
     Iv  = Float64[]
     DRv = Float64[]
     DTv = Float64[]
     seqv = Vector{eltype(seqcol)}()
+    profiles = String[]
     full = nothing
-    for s in be.subjects
-        !haskey(grouped, s) && return notev("Subject \"$s\" has no observations.")
-        obs = grouped[s]
-        r = sort!([x for x in obs if x[2] == be.reference], by = x -> x[1])
-        t = sort!([x for x in obs if x[2] == tform],   by = x -> x[1])
+    for key in unique(keys)
+        obs = grouped[key]
+        ordered = sort(obs, by = x -> x[1])
+        push!(profiles, join(x[2] == be.reference ? "R" : "T" for x in ordered))
+        r = [x for x in ordered if x[2] == be.reference]
+        t = [x for x in ordered if x[2] == tform]
         nt, nr = length(t), length(r)
         if nt == 2 && nr == 2
             push!(Iv,  (t[1][3] + t[2][3]) / 2 - (r[1][3] + r[2][3]) / 2)
@@ -167,7 +168,7 @@ function fda_criterion(be::Bioequivalence, var::Symbol; ntid::Bool = false)
             push!(DRv, r[1][3] - r[2][3])
             subjfull = false
         else
-            return notev("Subject \"$s\" has unsupported formulation structure (T: $nt, R: $nr); " *
+            return notev("Subject-within-sequence \"$key\" has unsupported formulation structure (T: $nt, R: $nr); " *
                 "full replicate (2,2) or partial replicate (1,2) required.")
         end
         if isnothing(full)
@@ -175,8 +176,14 @@ function fda_criterion(be::Bioequivalence, var::Symbol; ntid::Bool = false)
         elseif full != subjfull
             return notev("Mixed subject structures (full and partial replicate) in one dataset are not supported.")
         end
-        push!(seqv, subjseq[s])
+        push!(seqv, key[1])
     end
+
+    isnothing(full) && return notev("No subject-level replicate contrasts are available.")
+    expected = full ? Set(["TRTR", "RTRT"]) : Set(["TRR", "RTR", "RRT"])
+    Set(profiles) == expected || return notev(
+        "Unsupported FDA replicate sequences $(sort!(unique(profiles))); " *
+        (full ? "Appendix G/F requires TRTR/RTRT." : "Appendix G requires TRR/RTR/RRT."))
 
     if ntid && !full
         return notev("NTID (FDA Appendix F) criterion requires a full replicate design (2x2x4); partial replicate data is not supported.")
@@ -212,9 +219,13 @@ function fda_criterion(be::Bioequivalence, var::Symbol; ntid::Bool = false)
 
     if ntid
         # ---- NTID (Appendix F): three conditions ----
+        isfinite(s2wr) && s2wr > 0 || return notev(
+            "NTID variability comparison is not evaluable because the reference within-subject variance is zero or non-finite.")
         lmDT = _fda_lm(DTv, seqv)
         dfT  = lmDT.df
         s2wt = lmDT.mse / 2
+        isfinite(s2wt) && s2wt >= 0 || return notev(
+            "NTID variability comparison is not evaluable because the test within-subject variance is non-finite.")
         r    = sqrt(s2wt / s2wr)
         variability_upper = r / sqrt(quantile(FDist(dfT, dfD), 0.05))
 
@@ -265,39 +276,33 @@ end
 
 #=
 Convert FDA criterion results for every response into the common decision table.
-The HVD (Highly Variable Drugs) and NTID methods preserve Howe, ABE, 
-GMR, and variability components.
+The HVD and NTID methods preserve Howe, ABE, GMR, and variability components.
 Regulatory basis: FDA May 2026, Appendices F and G.
 https://www.fda.gov/media/163638/download
 =#
 function _fda_decision(be, alpha)
-    output = DataFrame(Metric=String[], Criterion=String[], GMR=Float64[], LCI=Float64[],
-        UCI=Float64[], LowerLimit=Float64[], UpperLimit=Float64[], Scaling=String[],
-        SWR=Float64[], CriticalBound=Float64[], VariabilityUpper=Float64[],
-        Decision=Symbol[], Reason=String[])
+    output = _decision_dataframe()
     for var in be.vars
         result = fda_criterion(be, var; ntid=false)
         if !isapprox(alpha, 0.05)
             result = merge(result, (decision=:not_evaluable,
                 reason="FDA criteria require alpha=0.05"))
         end
-        if result.scaling != :ntid && length(be.subjects) < 24
+        if result.scaling != :ntid && length(unique(_subject_keys(be))) < 24
             result = merge(result, (reason=result.reason * " FDA recommends at least 24 subjects for HVD RSABE.",))
         end
         criterion = result.scaling == :ntid ? "FDA_NTID" : "FDA_RSABE"
         push!(output, (string(var), criterion, result.gmr, result.lci, result.uci,
             result.lower_limit, result.upper_limit, string(result.scaling), result.swr,
-            result.critical_bound, result.variability_upper, result.decision, result.reason))
+            result.critical_bound, result.variability_upper, result.decision, result.reason,
+            "fda_subject_contrasts", "sequence_ols_residual"))
     end
     return output
 end
 
 function _fda_decision(be, alpha, ntid::Bool)
     ntid || return _fda_decision(be, alpha)
-    output = DataFrame(Metric=String[], Criterion=String[], GMR=Float64[], LCI=Float64[],
-        UCI=Float64[], LowerLimit=Float64[], UpperLimit=Float64[], Scaling=String[],
-        SWR=Float64[], CriticalBound=Float64[], VariabilityUpper=Float64[],
-        Decision=Symbol[], Reason=String[])
+    output = _decision_dataframe()
     for var in be.vars
         result = fda_criterion(be, var; ntid=true)
         if !isapprox(alpha, 0.05)
@@ -306,7 +311,8 @@ function _fda_decision(be, alpha, ntid::Bool)
         end
         push!(output, (string(var), "FDA_NTID", result.gmr, result.lci, result.uci,
             result.lower_limit, result.upper_limit, string(result.scaling), result.swr,
-            result.critical_bound, result.variability_upper, result.decision, result.reason))
+            result.critical_bound, result.variability_upper, result.decision, result.reason,
+            "fda_subject_contrasts", "sequence_ols_residual"))
     end
     return output
 end

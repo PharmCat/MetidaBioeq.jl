@@ -18,6 +18,23 @@ function _reference_value(reference, formulations)
     return formulations[index]
 end
 
+function _subject_keys(data, subject, sequence)
+    isnothing(sequence) && return collect(getcol(data, subject))
+    return collect(zip(getcol(data, sequence), getcol(data, subject)))
+end
+
+function _subject_keys(be::Bioequivalence)
+    return _subject_keys(be.data, be.subject, be.sequence)
+end
+
+function _nested_subject_ids!(data, subject, sequence, nested_subject)
+    keys = _subject_keys(data, subject, sequence)
+    levels = unique(keys)
+    indices = Dict{Any, Int}(key => index for (index, key) in enumerate(levels))
+    data[!, nested_subject] = categorical([indices[key] for key in keys])
+    return nothing
+end
+
 function _check_design(design, formulations, sequences, periods)
     design == "2X2" && (design = "2X2X2")
     parts = split(design, "X")
@@ -40,11 +57,14 @@ Prepare a Tables-compatible dataset for a two-formulation bioequivalence analysi
 
 `logt=true` means that every response in `vars` is already natural-log transformed.
 If `autoseq=true` and `sequence=nothing`, an internal sequence column is generated.
-`dropmissingsubj=true` removes subjects with missing responses when the same subjects
-are missing for every response. `dropincompletesubj=true` removes every observation
-for subjects whose declared and observed sequences disagree.
+`dropmissingsubj=true` removes subject-within-sequence profiles with missing responses
+when the same profiles are missing for every response. `dropincompletesubj=true`
+removes every observation for profiles whose declared and observed sequences disagree.
+The same `(sequence, subject)` keys are used by filtering and FDA calculations.
 
-Two-stage analysis is not implemented; a non-`nothing` `stage` is rejected.
+Period values are categorical factors in the internal data copy, including numeric
+input. For controlled analyses, specify `reference` and `logt` explicitly according
+to the SAP. Two-stage analysis is not implemented; a non-`nothing` `stage` is rejected.
 Filtering creates an internal DataFrame and does not modify the input table.
 """
 function bioequivalence(data;
@@ -132,8 +152,9 @@ function bioequivalence(data;
 
         values = getcol(data, period)
         if values isa AbstractVector{<:Real} && !(values isa AbstractCategoricalArray)
-            warns && @warn "Seems period column is not categorical."
+            warns && @warn "Numeric period column was converted to a categorical factor."
         end
+        data[!, period] = categorical(collect(values))
 
         duplicate_key = isnothing(sequence) ? [subject, period] : [subject, sequence, period]
         any(nonunique(data, duplicate_key)) && throw(ArgumentError("Duplicate subject-sequence-period observations are not supported"))
@@ -150,14 +171,17 @@ function bioequivalence(data;
             info && @info "Sequence column generated internally."
         end
 
+        nested_subject = _unique_internal_name(data, :__bioeq_subject)
         if seqcheck
             mismatch = findall(string.(observed) .!= string.(getcol(data, sequence)))
             if !isempty(mismatch)
-                badsubjects = unique(getcol(data, subject)[mismatch])
+                keys = _subject_keys(data, subject, sequence)
+                badkeys = unique(keys[mismatch])
                 if dropincompletesubj
-                    data = filter(subject => x -> !(x in badsubjects), data)
+                    keep = .!in.(keys, Ref(badkeys))
+                    data = data[keep, :]
                     subjects = unique(getcol(data, subject))
-                    warns && @warn "Removed $(length(badsubjects)) incomplete or inconsistent subject(s)!"
+                    warns && @warn "Removed $(length(badkeys)) incomplete or inconsistent subject-within-sequence profile(s)!"
                 else
                     firstrow = first(mismatch)
                     throw(ArgumentError("Sequence error or data are incomplete for subject $(getcol(data, subject)[firstrow]); use dropincompletesubj=true to remove such subjects"))
@@ -169,12 +193,12 @@ function bioequivalence(data;
         periods = sort!(unique(getcol(data, period)))
         sequences = unique(getcol(data, sequence))
         length(unique(length.(sequences))) == 1 || throw(ArgumentError("Some sequences have different length!"))
-        nested_subject = _unique_internal_name(data, :__bioeq_subject)
-        data[!, nested_subject] = categorical(string.(getcol(data, subject), "/", getcol(data, sequence)))
+        _nested_subject_ids!(data, subject, sequence, nested_subject)
     end
 
+    analysis_keys = design == "parallel" ? _subject_keys(data, subject, nothing) : _subject_keys(data, subject, sequence)
     missing_subjects = map(vars) do var
-        Set(getcol(data, subject)[findall(ismissing, getcol(data, var))])
+        Set(analysis_keys[findall(ismissing, getcol(data, var))])
     end
     hasdropout = any(!isempty, missing_subjects)
     dropout = hasdropout
@@ -184,7 +208,8 @@ function bioequivalence(data;
     if hasdropout && dropmissingsubj
         if all(x -> isequal(x, first(missing_subjects)), missing_subjects)
             remove = first(missing_subjects)
-            data = filter(subject => x -> !(x in remove), data)
+            keep = .!in.(analysis_keys, Ref(remove))
+            data = data[keep, :]
             subjects = unique(getcol(data, subject))
             dropout = false
             info && @info "Dropout(s) removed!"
@@ -201,6 +226,7 @@ function bioequivalence(data;
     if design != "parallel"
         periods = sort!(unique(getcol(data, period)))
         sequences = unique(getcol(data, sequence))
+        _nested_subject_ids!(data, subject, sequence, nested_subject)
     end
 
     if isnothing(design)

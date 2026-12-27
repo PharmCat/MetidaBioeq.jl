@@ -385,3 +385,46 @@ end
     @test res22.decision == :not_evaluable
     @test occursin("structure", res22.reason)
 end
+
+
+function collapse_repeats!(df, formulation)
+    for subject in unique(df.Subject)
+        rows = findall(df.Subject .== subject .&& df.Formulation .== formulation)
+        df.logVar[rows] .= sum(df.logVar[rows]) / length(rows)
+    end
+    return df
+end
+
+@testset "R03 NTID zero and near-zero reference variance" begin
+    zero_r = sim_full(Random.seed!(810), 24, 0.0, 0.08, 0.08)
+    collapse_repeats!(zero_r, "R")
+    result_r = MetidaBioeq.fda_criterion(make_be(zero_r, :logVar), :logVar; ntid=true)
+    @test result_r.decision == :not_evaluable
+    @test occursin("reference within-subject variance", result_r.reason)
+    @test isnan(result_r.variability_upper)
+
+    zero_both = sim_full(Random.seed!(811), 24, 0.0, 0.08, 0.08)
+    collapse_repeats!(zero_both, "R")
+    collapse_repeats!(zero_both, "T")
+    result_both = MetidaBioeq.fda_criterion(make_be(zero_both, :logVar), :logVar; ntid=true)
+    @test result_both.decision == :not_evaluable
+    @test occursin("reference within-subject variance", result_both.reason)
+
+    zero_t = sim_full(Random.seed!(812), 24, 0.0, 0.08, 0.08)
+    collapse_repeats!(zero_t, "T")
+    result_t = MetidaBioeq.fda_criterion(make_be(zero_t, :logVar), :logVar; ntid=true)
+    @test result_t.decision in (:pass, :fail)
+    @test result_t.variability_upper == 0.0
+
+    near_zero = sim_full(Random.seed!(813), 24, 0.0, 0.08, 0.08)
+    for subject in unique(near_zero.Subject)
+        rows = findall(near_zero.Subject .== subject .&& near_zero.Formulation .== "R")
+        sort!(rows, by=i -> near_zero.Period[i])
+        near_zero.logVar[rows[2]] = near_zero.logVar[rows[1]] + 1e-10
+    end
+    result_near = MetidaBioeq.fda_criterion(make_be(near_zero, :logVar), :logVar; ntid=true)
+    @test result_near.swr > 0
+    @test isfinite(result_near.variability_upper)
+    @test result_near.variability_upper > 2.5
+    @test result_near.decision == :fail
+end
