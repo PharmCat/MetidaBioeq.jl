@@ -4,7 +4,7 @@
 module MetidaBioeq
 
     using Metida, GLM, MixedModels, DataFrames, CategoricalArrays, Distributions, StatsBase
-    using StatsModels, Tables
+    using StatsModels, Tables, LinearAlgebra
 
     import Base: show
 

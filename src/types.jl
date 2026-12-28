@@ -14,7 +14,7 @@ struct Bioequivalence{D}
     formulations::Vector
     sequences::Vector
     logt::Bool
-    nested_subject
+    nested_subject::Symbol
 end
 
 struct BEResults{D} 

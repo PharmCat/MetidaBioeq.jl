@@ -17,7 +17,9 @@ The United States Food and Drug Administration (FDA) has defined bioequivalence 
 
 ### Models 
 
-Basic models for bioequivalence.
+Basic models for bioequivalence. Subject effects use an internal subject-within-sequence factor. Numeric period values are converted to categorical factors in the internal data copy. For a controlled analysis, specify `reference` and `logt` explicitly and record the SAP-defined model and exclusion rules.
+
+Method A always uses fixed-effects GLM. Incompatible method, estimator, and design combinations raise `ArgumentError`; requested and effective choices are stored in `BEResults.df[:model]`.
 
 #### A
 
@@ -31,7 +33,7 @@ contrasts = Dict(formulation => DummyCoding(base = reference)),
 
 
 # Cross-over designs GLM
-fit(LinearModel, @formula(var ~ formulation + period + sequence + subject), data; 
+fit(LinearModel, @formula(var ~ formulation + period + sequence + subject_within_sequence), data; 
 contrasts = Dict(formulation => DummyCoding(base = reference)),
 )
 ```
@@ -49,14 +51,14 @@ Random-effect model, no covariance.
 ```julia
 # MixedModels
 
-fit(MixedModel, @formula(var ~ formulation + period + sequence + (1|subject)), data; 
+fit(MixedModel, @formula(var ~ formulation + period + sequence + (1|subject_within_sequence)), data; 
     contrasts = Dict(formulation => DummyCoding(base = reference)),
     REML=true
 )
 
 # Metida
 lmm = LMM(@formula(var~sequence+period+formulation), data;
-random = VarEffect(@covstr(1|subject), SI),
+random = VarEffect(@covstr(1|subject_within_sequence), SI),
 contrasts = Dict(formulation => DummyCoding(base = reference)),
 )
 
@@ -74,8 +76,8 @@ Random-effect model, with covariance (FDA reference code).
 ```julia
 # Metida
 lmm =LMM(@formula(var~sequence+period+formulation), data;
-random = VarEffect(@covstr(formulation|subject), CSH),
-repeated = VarEffect(@covstr(formulation|subject), DIAG),
+random = VarEffect(@covstr(formulation|subject_within_sequence), CSH),
+repeated = VarEffect(@covstr(formulation|subject_within_sequence), DIAG),
 contrasts = Dict(formulation => DummyCoding(base = reference)),
 )
 ```
@@ -93,7 +95,7 @@ MIXED var BY period formulation sequence subject
   /EMMEANS=TABLES(formulation) COMPARE REFCAT(FIRST) ADJ(LSD).
 ```
 
-What complies with the FDA code ([FDA Guidance for Industry: Statistical Approaches to Establishing Bioequivalence](https://www.fda.gov/media/163638/download), APPENDIX F):
+What complies with the FDA code ([FDA Guidance for Industry: Statistical Approaches to Establishing Bioequivalence](https://www.fda.gov/media/163638/download), Appendix E):
 
 ```
 PROC MIXED;
@@ -109,6 +111,14 @@ guidance recommends that TYPE=UN not be used, as it could result in an invalid (
 negative definite) estimated covariance matrix**
 
 [Exported SPSS results](https://github.com/PharmCat/Metida.jl/blob/f76cd21fe7aceb01e5d0fcf75137c9ff6f3a8377/validation/RDS-OUTPUT.docx).
+
+Model C CI/DF checks are restricted to reference rows with an established comparison status. RDS04 and RDS24 remain unresolved pending an independent SAS `PROC MIXED DDFM=SATTERTH` comparison; a successful REML fit alone is not CI/DF validation.
+
+### Scaled criteria
+
+EMA/EAEU ABEL requires explicit `scaled_vars` and `endpoint_types`. Only Cmax-classified responses may use expanded limits; AUC and unscaled Cmax retain 80.00–125.00%. Clinical justification and the SAP remain external prerequisites.
+
+FDA HVD supports only TRTR/RTRT full replication or TRR/RTR/RRT partial replication. FDA NTID supports only TRTR/RTRT. Unsupported or incomplete profiles return `not_evaluable`. The FDA decision CI is based on subject-level contrasts, identified by `EstimateSource="fda_subject_contrasts"` in the decision table.
 
 
 ### Reference:

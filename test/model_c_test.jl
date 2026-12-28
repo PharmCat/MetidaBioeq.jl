@@ -28,4 +28,14 @@
             end
         end
     end
+
+    @testset "RDS30 is not a positive BE reference" begin
+        data = CSV.File(joinpath(data_path, "rds30.csv")) |> DataFrame
+        be = bioequivalence(data, vars=:PK, subject=:subject, formulation=:treatment,
+            period=:period, sequence=:sequence, reference="R", seqcheck=false,
+            dropcheck=false, logt=false, info=false, warns=false)
+        fitted = estimate(be, estimator="met", method="C")
+        @test registry[30, "status"] == "not_estimable"
+        @test fitted.df[:decision].Decision[1] != :pass
+    end
 end

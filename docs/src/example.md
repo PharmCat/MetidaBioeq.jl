@@ -113,8 +113,19 @@ Estimation witn Metida.jl (method C).
 
 ### Decision and diagnostics
 
-The `:decision` table contains the criterion, acceptance limits, and `:pass`/`:fail`/`:not_evaluable` status.
-The `:diagnostics` table reports data usage, rank, DF method, and model status.
+The `:decision` table contains the criterion, acceptance limits, estimate source, DF method, and `:pass`/`:fail`/`:not_evaluable` status.
+The `:diagnostics` table reports data usage, subject-within-sequence profiles, T/R contrast estimability, rank, DF method, and model status.
+The `:model` table records requested and effective method/estimator and each formula.
+
+For EMA/EAEU ABEL, endpoint metadata and scaling permission are explicit. Only Cmax-classified responses may be scaled:
+
+```julia
+be_abel = estimate(be2; estimator="mm", method="B", rsabe=:ema,
+    scaled_vars=:logVar, endpoint_types=Dict(:logVar => :cmax))
+be_abel.df[:decision]
+```
+
+FDA decisions use `EstimateSource="fda_subject_contrasts"`; their confidence intervals are calculated by the Appendix F/G subject-contrast algorithm rather than the auxiliary model shown in `:result`.
 
 ```@example beexample
     beCmet.df[:decision]
